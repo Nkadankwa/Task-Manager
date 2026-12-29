@@ -1,181 +1,45 @@
-# Taskm — Full Stack Task Management App
+# Taskm
 
-## Overview
+Taskm is a web application for managing personal task lists. Sign in to create tasks, filter them by status or search by title, and export a list as CSV.
 
-Taskm is a full-stack web application built with:
+## How Taskm works
 
-* **Backend:** Spring Boot + MyBatis + Spring Security
-* **Frontend:** Vue 3 (Vite)
-* **Database:** PostgreSQL (production) / MySQL (local optional)
+The repository includes a Spring Boot backend and compiled Vue assets under `src/main/resources/static/`. Spring Security handles authentication. The task controller provides creation, updates, deletion, title search, status filtering, and CSV export under `/task`. MyBatis maps database operations through XML files in `src/main/resources/mapper/`.
 
-The frontend is compiled and served directly by Spring Boot, resulting in a **single deployable JAR**.
+## Running the backend and bundled interface
 
----
+Use JDK 21 and Maven. Configure `DATASOURCE_URL`, `DATASOURCE_USER` and `DATASOURCE_PASSWORD` in the environment. The configured driver is PostgreSQL. The MySQL dependency alone does not switch drivers.
 
-## Architecture
+The repository does not include a schema initialization script. You need an existing database compatible with `TaskMapper.xml` and `UserMapper.xml` to use the account and task workflows.
 
-```
-Vue (built) → Spring Boot (static resources)
-                       ↓
-                 REST API (/api)
-                       ↓
-                  Database
-```
+Run `mvn spring-boot:run` from the project root and open `http://localhost:8080` with the default port. To package the application, run `mvn clean package` and then `java -jar target/Taskm-0.0.1-SNAPSHOT.jar`.
 
-* Frontend and backend share the same origin (`:8080`)
-* No CORS issues
-* Single deployment artifact
+The Vue source and npm manifest are absent from this snapshot. Rebuilding the interface requires the original frontend project.
 
----
+## Request flow
 
-## Features
+The bundled interface calls Spring MVC controllers. The service layer resolves the signed-in username and passes it to a MyBatis DAO. The corresponding SQL lives in [TaskMapper.xml](src/main/resources/mapper/TaskMapper.xml) and [UserMapper.xml](src/main/resources/mapper/UserMapper.xml).
 
-* User authentication (Spring Security)
-* Task CRUD operations
-* REST API integration
-* Production-ready frontend build integration
+For example, opening a single task requires both its identifier and the current username. The update and delete statements use both values as well. This distinction matters when testing with two accounts.
 
----
+| Action | Controller route | Behavior |
+| --- | --- | --- |
+| List | `GET /task/alltask` | Return tasks for the current username. |
+| Open | `GET /task/id/{id}` | Find one owned task. |
+| Search | `/task/search/{search}` | Match part of the task title. |
+| Filter | `GET /task/taskStatus/{taskStatus}` | Match the stored task status. |
+| Edit | `POST /task/create`, `PUT /task/update`, `DELETE /task/delete` | Create, revise or remove a task. |
+| Export | `GET /task/export` | Generate a UTF-8 CSV using Apache Commons CSV. |
 
-## Project Structure
+## Database expectations
 
-```
-Taskm/
-├── src/main/java/...        # Backend (controllers, services, config)
-├── src/main/resources/
-│   ├── static/              # Built Vue files (index.html + assets)
-│   ├── mapper/              # MyBatis XML
-│   └── application.properties
-├── frontend/ (Vue project)
-└── pom.xml
-```
+The mapper files expect `users` and `tasks` tables. A task insert supplies a title, status, description and username. Updates also write the beginning and ending times and refresh the modification timestamp. Check generated identifiers, column names and defaults against the XML before pointing the application at an existing database.
 
----
+## Manual verification
 
-## Local Development
+1. Use two disposable accounts. Create two tasks with distinct titles under the first account.
+2. Search for part of one title, change its status and verify the corresponding filter.
+3. Sign in as the other account. Confirm that the first account’s tasks are absent from both the list and the CSV.
+4. Return to the first account, delete one task and refresh to check persistence.
 
-### 1. Backend
-
-```bash
-mvn spring-boot:run
-```
-
-Runs on:
-
-```
-http://localhost:8080
-```
-
----
-
-### 2. Frontend (dev mode)
-
-```bash
-npm install
-npm run dev
-```
-
-Runs separately:
-
-```
-http://localhost:5173
-```
-
----
-
-## Production Build (Merged)
-
-### Step 1 — Build Vue
-
-```bash
-npm run build
-```
-
-### Step 2 — Copy build output
-
-Copy contents of:
-
-```
-dist/
-```
-
-into:
-
-```
-src/main/resources/static/
-```
-
-Expected:
-
-```
-static/
-  index.html
-  assets/
-```
-
----
-
-### Step 3 — Package Spring Boot
-
-```bash
-mvn clean package -DskipTests
-```
-
----
-
-### Step 4 — Run
-
-```bash
-java -jar target/Taskm-0.0.1-SNAPSHOT.jar
-```
-
-Access:
-
-```
-http://localhost:8080
-```
-
----
-
-## Environment Variables
-
-The application uses environment variables for database configuration:
-
-```
-DATASOURCE_URL
-DATASOURCE_USER
-DATASOURCE_PASSWORD
-```
-
----
-
-## Example Configuration
-
-### application.properties
-
-```
-spring.datasource.driver-class-name=org.postgresql.Driver
-spring.datasource.url=${DATASOURCE_URL}
-spring.datasource.username=${DATASOURCE_USER}
-spring.datasource.password=${DATASOURCE_PASSWORD}
-
-spring.web.resources.static-locations=classpath:/static/
-spring.mvc.static-path-pattern=/**
-```
-
----
-
-## Database Setup
-
-### PostgreSQL (Recommended for deployment)
-
-Example:
-
-```
-DATASOURCE_URL=jdbc:postgresql://host:5432/taskm
-DATASOURCE_USER=your_user
-DATASOURCE_PASSWORD=your_password
-```
-
----
-
+**Known limitation.** The controller accepts a creation-time value at `/task/createdAt/{createdAt}`. The current `findAllByCreatedAt` query only restricts the username. It can therefore return tasks from outside the requested time.
